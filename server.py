@@ -1,8 +1,11 @@
 import argparse
+import errno
 import importlib.util
+import json
 import os
 import sys
 import threading
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -59,6 +62,20 @@ _ensure_dependencies()
 from dotenv import load_dotenv
 
 from manhwateca.webapp.server import create_server
+from manhwateca.operational_log import log_event
+
+
+def _manhwateca_running(url):
+    try:
+        with urllib.request.urlopen(f"{url}/api/status", timeout=2) as response:
+            status = json.load(response)
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(status, dict)
+        and status.get("status") == "ok"
+        and {"catalog", "library", "notion"} <= status.keys()
+    )
 
 
 def main():
@@ -74,15 +91,28 @@ def main():
     )
     args = parser.parse_args()
     load_dotenv(PROJECT_ROOT / ".env")
-    server = create_server(PROJECT_ROOT, args.host, args.port)
     url = f"http://{args.host}:{args.port}"
-    print(f"Manhwateca disponível em {url}")
+    try:
+        server = create_server(PROJECT_ROOT, args.host, args.port)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        if not _manhwateca_running(url):
+            raise SystemExit(
+                f"A porta {args.port} já está em uso por outro processo. "
+                "Encerre esse processo ou escolha outra porta com --port."
+            ) from None
+        print(f"Manhwateca já está disponível em {url}")
+        if args.open:
+            webbrowser.open(url)
+        return
+    log_event("INFO", "servidor iniciado", component="HTTP", url=url)
     if args.open:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nServidor encerrado.")
+        log_event("INFO", "servidor encerrado", component="HTTP")
     finally:
         server.server_close()
 

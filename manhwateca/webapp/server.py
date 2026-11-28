@@ -49,6 +49,13 @@ from manhwateca.webapp.releases import (
 from manhwateca.webapp.status import build_status
 from manhwateca.webapp.tasks import TaskManager
 from manhwateca.webapp.workflow import WorkflowManager
+from manhwateca.operational_log import http_access
+
+
+class ManhwatecaHTTPServer(ThreadingHTTPServer):
+    # A página abre dezenas de módulos, folhas de estilo e APIs em paralelo.
+    # O backlog padrão (5) derruba conexões antes que a thread as aceite.
+    request_queue_size = 128
 
 
 def create_server(project_root, host="127.0.0.1", port=8000):
@@ -58,7 +65,7 @@ def create_server(project_root, host="127.0.0.1", port=8000):
         TaskManager(project_root),
         WorkflowManager(project_root),
     )
-    return ThreadingHTTPServer((host, port), handler)
+    return ManhwatecaHTTPServer((host, port), handler)
 
 
 def create_handler(project_root, task_manager, workflow_manager=None):
@@ -288,6 +295,12 @@ def create_handler(project_root, task_manager, workflow_manager=None):
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 return
+            http_access(
+                self.command,
+                urlparse(self.path).path,
+                status,
+                len(body),
+            )
 
         def _send_static(self, request_path, root):
             relative = "index.html" if request_path == "/" else unquote(

@@ -85,18 +85,31 @@ export function initFlowsPage(elements, options = {}) {
   });
 
   async function loadWorkflow() {
-    const [data] = await Promise.all([
-      loadFlowsApiState({ includeDetails: true }),
-      refreshReviewState(),
-      refreshWorksState(),
-      refreshMetadataState(),
-      refreshNotionMetadataState(),
-      refreshConfirmedIdCandidatesState(),
-      refreshReleaseMonitorState(),
-    ]);
-    renderWorkflow(data);
-    scheduleWorkflowPolling(data);
-    return data;
+    try {
+      const [data] = await Promise.all([
+        loadFlowsApiState({ includeDetails: true }),
+        refreshReviewState(),
+        refreshWorksState(),
+        refreshMetadataState(),
+        refreshNotionMetadataState(),
+        refreshConfirmedIdCandidatesState(),
+        refreshReleaseMonitorState(),
+      ]);
+      renderWorkflow(data);
+      scheduleWorkflowPolling(data);
+      return data;
+    } catch (error) {
+      elements.flowsCurrentTitle.textContent = "Falha ao carregar";
+      elements.flowsCurrentCards.innerHTML = `
+        <article class="action-card" role="alert">
+          <div>
+            <h3>Não foi possível consultar o fluxo</h3>
+            <p>${escapeHtml(error.message || "Verifique se o servidor está ativo.")}</p>
+            <button class="secondary-action" type="button" data-flow-retry>Tentar novamente</button>
+          </div>
+        </article>`;
+      return null;
+    }
   }
 
   async function pollWorkflowStatus() {
@@ -355,7 +368,7 @@ export function initFlowsPage(elements, options = {}) {
       }
     }
     const finalData = await loadWorkflow();
-    if (!stageCompleted) {
+    if (!stageCompleted && finalData) {
       const finalStageStatus = finalData.run.results?.[stageId]?.status;
       stageCompleted = terminalStatuses.has(finalStageStatus) || finalData.run.status !== "running";
     }
@@ -970,6 +983,9 @@ export function initFlowsPage(elements, options = {}) {
   });
 
   const area = elements.flowsCurrentCards;
+  area?.addEventListener("click", event => {
+    if (event.target.closest("[data-flow-retry]")) loadWorkflow();
+  });
   elements.flowsFeedback?.addEventListener("click", event => {
     if (event.target.closest("[data-flow-feedback-close]")) setFeedback("");
   });

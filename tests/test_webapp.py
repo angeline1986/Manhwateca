@@ -1,13 +1,17 @@
+import errno
+import io
 import json
 import os
 import tempfile
 import threading
 import unittest
 import urllib.request
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from manhwateca.webapp.server import create_server
+import server as launcher
+from manhwateca.webapp.server import ManhwatecaHTTPServer, create_server
 from manhwateca.webapp.status import build_status
 
 
@@ -31,6 +35,28 @@ class FakeConfirmedIdRepository:
 
 
 class WebAppTests(unittest.TestCase):
+    def test_server_accepts_parallel_browser_requests(self):
+        self.assertGreaterEqual(ManhwatecaHTTPServer.request_queue_size, 64)
+
+    def test_launcher_reuses_running_manhwateca(self):
+        output = io.StringIO()
+        with patch("sys.argv", ["server.py", "--open"]), patch(
+            "server.create_server", side_effect=OSError(errno.EADDRINUSE, "busy")
+        ), patch("server._manhwateca_running", return_value=True), patch(
+            "server.webbrowser.open"
+        ) as open_browser, redirect_stdout(output):
+            launcher.main()
+
+        self.assertIn("Manhwateca já está disponível", output.getvalue())
+        open_browser.assert_called_once_with("http://127.0.0.1:8000")
+
+    def test_launcher_reports_port_used_by_other_process(self):
+        with patch("sys.argv", ["server.py"]), patch(
+            "server.create_server", side_effect=OSError(errno.EADDRINUSE, "busy")
+        ), patch("server._manhwateca_running", return_value=False):
+            with self.assertRaisesRegex(SystemExit, "porta 8000 já está em uso"):
+                launcher.main()
+
     def test_status_counts_catalog_without_exposing_secrets(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

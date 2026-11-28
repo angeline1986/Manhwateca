@@ -18,6 +18,9 @@ export async function getFlowsState() {
     getFlowIntegrations(),
     getFlowHistory(),
   ]);
+  if (!status.response.ok || !status.payload?.success) {
+    throw new Error(status.payload?.error || "Não foi possível carregar o fluxo.");
+  }
   return {
     status: status.payload,
     integrations: integrations.payload,
